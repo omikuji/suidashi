@@ -17,10 +17,18 @@ type DeviceInfo struct {
 	Vendor, Product uint16
 	// StillImage is true when the device has a PTP/MTP (class 6) interface.
 	StillImage bool
+	// Serial is the USB serial number, read for still-image devices only.
+	Serial string
 }
 
-// Key identifies the physical device for de-duplication across drivers.
-func (d DeviceInfo) Key() string { return fmt.Sprintf("usb:%d:%d", d.Bus, d.Address) }
+// Key identifies the physical device for de-duplication across drivers and
+// transports: "serial:<serial>" when known, else the USB bus position.
+func (d DeviceInfo) Key() string {
+	if d.Serial != "" {
+		return "serial:" + d.Serial
+	}
+	return fmt.Sprintf("usb:%d:%d", d.Bus, d.Address)
+}
 
 func (d DeviceInfo) String() string {
 	return fmt.Sprintf("%04x:%04x (bus %d, address %d)", d.Vendor, d.Product, d.Bus, d.Address)
@@ -31,15 +39,26 @@ func Enumerate() ([]DeviceInfo, error) {
 	ctx := gousb.NewContext()
 	defer ctx.Close()
 	var out []DeviceInfo
-	_, err := ctx.OpenDevices(func(desc *gousb.DeviceDesc) bool {
+	devs, err := ctx.OpenDevices(func(desc *gousb.DeviceDesc) bool {
 		_, ok := findPTP(desc)
 		out = append(out, DeviceInfo{
 			Bus: desc.Bus, Address: desc.Address,
 			Vendor: uint16(desc.Vendor), Product: uint16(desc.Product),
 			StillImage: ok,
 		})
-		return false // descriptors are enough; do not open
+		// Open only cameras, to read their serial number. Opening does not
+		// claim any interface, so it works while another process uses them.
+		return ok
 	})
+	for _, d := range devs {
+		serial, _ := d.SerialNumber()
+		for i := range out {
+			if out[i].Bus == d.Desc.Bus && out[i].Address == d.Desc.Address {
+				out[i].Serial = serial
+			}
+		}
+		d.Close()
+	}
 	return out, err
 }
 
@@ -93,18 +112,28 @@ type Transport struct {
 	Manufacturer, Product, Serial string
 }
 
+// busyRetry is how long OpenPTP keeps trying while another process holds the
+// interface, e.g. while Photos or Image Capture lets go of a camera.
+const busyRetry = 3 * time.Second
+
 // OpenPTP claims the PTP interface of the device described by info.
 func OpenPTP(info DeviceInfo) (*Transport, error) {
-	t := &Transport{ctx: gousb.NewContext(), Timeout: 30 * time.Second}
-	if err := t.open(info); err != nil {
+	deadline := time.Now().Add(busyRetry)
+	for {
+		t := &Transport{ctx: gousb.NewContext(), Timeout: 30 * time.Second}
+		err := t.open(info)
+		if err == nil {
+			return t, nil
+		}
 		t.Close()
-		return nil, err
+		if !errors.Is(err, ErrBusy) || time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	return t, nil
 }
 
 func (t *Transport) open(info DeviceInfo) (err error) {
-
 	devs, oerr := t.ctx.OpenDevices(func(desc *gousb.DeviceDesc) bool {
 		return desc.Bus == info.Bus && desc.Address == info.Address
 	})

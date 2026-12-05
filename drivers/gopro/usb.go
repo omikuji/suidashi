@@ -1,4 +1,4 @@
-// Package gopro handles GoPro cameras connected over USB in MTP mode.
+// Package gopro handles GoPro cameras connected over USB.
 package gopro
 
 import (
@@ -12,11 +12,11 @@ import (
 // VendorID is GoPro's USB vendor ID.
 const VendorID = 0x2672
 
-// Driver returns the GoPro driver. It takes precedence over the generic PTP
+// USBDriver returns the GoPro MTP driver. It takes precedence over the generic PTP
 // driver and only offers camera media (everything under DCIM/).
-func Driver() device.Driver {
+func USBDriver() device.Driver {
 	return ptpusb.New(ptpusb.Profile{
-		Name:     "gopro",
+		Name:     "gopro-mtp",
 		Priority: 10,
 		Match: func(d usbx.DeviceInfo) bool {
 			return d.Vendor == VendorID && d.StillImage

@@ -26,7 +26,8 @@ import (
 // registry lists every supported device family. Add new drivers here.
 func registry() *device.Registry {
 	return device.NewRegistry(
-		gopro.Driver(),
+		gopro.HTTPDriver(), // Open GoPro API over the USB network link (preferred)
+		gopro.USBDriver(),  // MTP fallback
 		ptpusb.Generic(),
 	)
 }
@@ -76,7 +77,7 @@ func run() int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		if errors.Is(err, usbx.ErrBusy) && runtime.GOOS == "darwin" {
-			fmt.Fprintln(os.Stderr, "hint: macOS's ptpcamerad (Image Capture/Photos) has grabbed the camera. Quit Photos/Image Capture and run:\n  killall ptpcamerad; suidashi")
+			fmt.Fprintln(os.Stderr, "hint: macOS's ptpcamerad (Photos/Image Capture) holds the camera's MTP interface.\nQuit Photos and Image Capture; if it persists, stop it with: killall -9 ptpcamerad")
 		}
 		return 1
 	}
@@ -111,6 +112,7 @@ func run() int {
 		Dest:     *dest,
 		DryRun:   *dryRun,
 		Progress: os.Stderr,
+		Live:     isTerminal(os.Stderr),
 	})
 
 	var verified []transfer.Result
@@ -173,6 +175,11 @@ func confirm(prompt string) bool {
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	a := strings.ToLower(strings.TrimSpace(line))
 	return a == "y" || a == "yes"
+}
+
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 func exitCode(failed bool) int {

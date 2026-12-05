@@ -76,6 +76,9 @@ type Options struct {
 	DryRun bool
 	// Progress receives human readable progress; nil disables it.
 	Progress io.Writer
+	// Live redraws a progress line while copying (for terminals). Otherwise
+	// only one line per finished file is written.
+	Live bool
 }
 
 // Pull copies objs from dev. It never touches the device's files; deleting is
@@ -114,7 +117,7 @@ func Pull(ctx context.Context, dev device.Device, objs []device.Object, opt Opti
 		}
 
 		label := fmt.Sprintf("[%d/%d] %s", i+1, len(objs), o.Path)
-		if err := copyOne(ctx, dev, o, dst, label, opt.Progress); err != nil {
+		if err := copyOne(ctx, dev, o, dst, label, opt.Progress, opt.Live); err != nil {
 			r.Status = Failed
 			r.Err = err
 			logf(opt.Progress, "%s: FAILED: %v\n", label, err)
@@ -126,7 +129,7 @@ func Pull(ctx context.Context, dev device.Device, objs []device.Object, opt Opti
 	return results
 }
 
-func copyOne(ctx context.Context, dev device.Device, o device.Object, dst, label string, progress io.Writer) (err error) {
+func copyOne(ctx context.Context, dev device.Device, o device.Object, dst, label string, progress io.Writer, live bool) (err error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -142,7 +145,7 @@ func copyOne(ctx context.Context, dev device.Device, o device.Object, dst, label
 		}
 	}()
 
-	pw := newProgressWriter(f, label, o.Size, progress)
+	pw := newProgressWriter(f, label, o.Size, progress, live)
 	if err := dev.Download(ctx, o, pw); err != nil {
 		pw.finish(false)
 		return err
