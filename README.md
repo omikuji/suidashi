@@ -39,7 +39,20 @@ suidashi                 # copy to ~/Downloads/<model>/<date>/, then ask before 
 suidashi -keep           # copy only, never delete
 suidashi -yes            # delete verified files without asking
 suidashi -dest ~/Videos  # use another destination root
-suidashi -device serial:C35… # choose a device when several are connected
+suidashi -device volume:disk4 # use only this device (KEY from -devices)
+suidashi -all            # process every connected device, one after another
+```
+
+### Several devices
+
+When more than one device is connected, suidashi lists them and asks which one to use: a number, or `a` for all of them, one after another. Without a terminal (scripts, cron), it does not guess: it prints the devices and exits, so pass `-device KEY` or `-all`.
+
+```
+Several devices are connected:
+  1) HERO13 Black via USB network 172.23.198.51 (Open GoPro 2.0)
+  2) CD-ROM "PHOTOS_2019" at /Volumes/PHOTOS_2019
+  a) all of them, one after another
+Which one? [1-2, a, q to quit]
 ```
 
 ### macOS and MTP cameras

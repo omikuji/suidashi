@@ -33,7 +33,20 @@ suidashi                 # ~/Downloads/<機種>/<日付>/ にコピー → 確�
 suidashi -keep           # コピーのみ（削除しない）
 suidashi -yes            # 確認なしで削除
 suidashi -dest ~/Videos  # 保存先を変更
-suidashi -device serial:C35… # 複数接続時に機器を指定
+suidashi -device volume:disk4 # この機器だけを処理（KEY は -devices で確認）
+suidashi -all            # 接続中の機器をすべて順番に処理
+```
+
+### 複数の機器をつないでいるとき
+
+機器が2台以上あると、一覧を出してどれを処理するか尋ねます。番号で1台を選ぶか、`a` で全部を順番に処理します。端末以外（スクリプトや cron など）から実行したときは勝手に選ばず、機器の一覧を表示して終了します。その場合は `-device KEY` か `-all` を付けてください。
+
+```
+Several devices are connected:
+  1) HERO13 Black via USB network 172.23.198.51 (Open GoPro 2.0)
+  2) CD-ROM "PHOTOS_2019" at /Volumes/PHOTOS_2019
+  a) all of them, one after another
+Which one? [1-2, a, q to quit]
 ```
 
 ### macOS と MTP カメラ
