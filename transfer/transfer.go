@@ -44,6 +44,7 @@ func (r Result) Verified() bool {
 }
 
 // Layout returns the destination path of obj, relative to Options.Dest.
+// It overrides the device's own layout (see device.Layouter).
 type Layout func(info device.Info, obj device.Object) string
 
 // DefaultLayout is "<model>/<YYYY-MM-DD>/<file name>".
@@ -84,11 +85,15 @@ type Options struct {
 // Pull copies objs from dev. It never touches the device's files; deleting is
 // a separate, explicit step on the verified results.
 func Pull(ctx context.Context, dev device.Device, objs []device.Object, opt Options) []Result {
+	info := dev.Info()
 	layout := opt.Layout
 	if layout == nil {
-		layout = DefaultLayout
+		if l, ok := dev.(device.Layouter); ok {
+			layout = func(_ device.Info, o device.Object) string { return l.Layout(o) }
+		} else {
+			layout = DefaultLayout
+		}
 	}
-	info := dev.Info()
 	results := make([]Result, 0, len(objs))
 	for i, o := range objs {
 		if ctx.Err() != nil {

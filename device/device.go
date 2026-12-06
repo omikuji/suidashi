@@ -33,6 +33,24 @@ type Info struct {
 	Manufacturer string
 	Model        string
 	Serial       string
+	// ReadOnly devices (optical discs, ...) cannot delete files. After a
+	// complete, verified copy they are ejected instead, if they support it.
+	ReadOnly bool
+}
+
+// ErrReadOnly is returned by Delete on read-only devices.
+var ErrReadOnly = errors.New("device is read-only")
+
+// Layouter is implemented by devices that choose where their files are
+// stored, relative to the destination root. Without it, files are grouped by
+// model and capture date.
+type Layouter interface {
+	Layout(obj Object) string
+}
+
+// Ejecter is implemented by devices with removable media.
+type Ejecter interface {
+	Eject(ctx context.Context) error
 }
 
 // Device is an opened source of files.

@@ -19,6 +19,7 @@ import (
 	"github.com/omikuji/suidashi/device"
 	"github.com/omikuji/suidashi/drivers/gopro"
 	"github.com/omikuji/suidashi/drivers/ptpusb"
+	"github.com/omikuji/suidashi/drivers/volume"
 	"github.com/omikuji/suidashi/internal/usbx"
 	"github.com/omikuji/suidashi/transfer"
 )
@@ -29,6 +30,7 @@ func registry() *device.Registry {
 		gopro.HTTPDriver(), // Open GoPro API over the USB network link (preferred)
 		gopro.USBDriver(),  // MTP fallback
 		ptpusb.Generic(),
+		volume.Optical(), // CDs, DVDs, Blu-ray discs mounted by the OS
 	)
 }
 
@@ -37,16 +39,16 @@ func main() { os.Exit(run()) }
 func run() int {
 	home, _ := os.UserHomeDir()
 	var (
-		dest        = flag.String("dest", filepath.Join(home, "Downloads"), "destination root; files go to <dest>/<model>/<date>/")
+		dest        = flag.String("dest", filepath.Join(home, "Downloads"), "destination root (cameras: <dest>/<model>/<date>/, discs: <dest>/<disc name> [id]/)")
 		listDevices = flag.Bool("devices", false, "list detected devices and exit")
 		listFiles   = flag.Bool("list", false, "list files on the device and exit")
 		dryRun      = flag.Bool("dry-run", false, "show what would be copied; change nothing")
-		keep        = flag.Bool("keep", false, "copy only; never delete from the device")
+		keep        = flag.Bool("keep", false, "copy only; leave the device as it is (no delete, no eject)")
 		yes         = flag.Bool("yes", false, "delete verified files from the device without asking")
 		pick        = flag.String("device", "", "device key to use when several are connected (see -devices)")
 	)
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: suidashi [flags]\n\nCopy everything off a connected camera, then delete the verified copies from it.\n\n")
+		fmt.Fprintf(os.Stderr, "Usage: suidashi [flags]\n\nCopy everything off a connected camera or disc. Then delete the verified\ncopies from the camera, or eject the disc.\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -83,7 +85,11 @@ func run() int {
 	}
 	defer dev.Close()
 	info := dev.Info()
-	fmt.Fprintf(os.Stderr, "%s %s (serial %s) via %s driver\n", info.Manufacturer, info.Model, info.Serial, info.Driver)
+	desc := strings.TrimSpace(info.Manufacturer + " " + info.Model)
+	if info.Serial != "" {
+		desc += " (serial " + info.Serial + ")"
+	}
+	fmt.Fprintf(os.Stderr, "%s via %s driver\n", desc, info.Driver)
 
 	objs, err := dev.List(ctx)
 	if err != nil {
@@ -127,7 +133,13 @@ func run() int {
 		counts[transfer.Copied], counts[transfer.AlreadyPresent], counts[transfer.Failed], *dest)
 	failed := counts[transfer.Failed] > 0
 
-	if *dryRun || *keep || len(verified) == 0 || ctx.Err() != nil {
+	if *dryRun || *keep || ctx.Err() != nil {
+		return exitCode(failed)
+	}
+	if info.ReadOnly {
+		return finishReadOnly(ctx, dev, failed)
+	}
+	if len(verified) == 0 {
 		return exitCode(failed)
 	}
 	if failed {
@@ -151,6 +163,25 @@ func run() int {
 	return exitCode(failed)
 }
 
+// finishReadOnly ejects media that cannot be cleaned up, once every file on
+// it has a verified copy, so the next disc can go in.
+func finishReadOnly(ctx context.Context, dev device.Device, failed bool) int {
+	if failed {
+		fmt.Fprintln(os.Stderr, "not ejecting: some files failed. Clean the disc and run suidashi again; copied files are kept and skipped.")
+		return 1
+	}
+	ej, ok := dev.(device.Ejecter)
+	if !ok {
+		return 0
+	}
+	if err := ej.Eject(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "eject:", err)
+		return 1
+	}
+	fmt.Fprintln(os.Stderr, "all files copied and verified; ejected.")
+	return 0
+}
+
 func choose(cands []device.Candidate, key string) (device.Candidate, error) {
 	if key != "" {
 		for _, c := range cands {
@@ -162,7 +193,7 @@ func choose(cands []device.Candidate, key string) (device.Candidate, error) {
 	}
 	switch len(cands) {
 	case 0:
-		return device.Candidate{}, errors.New("no supported device found; is the camera on and connected over USB?")
+		return device.Candidate{}, errors.New("no supported device found; is the camera on and connected, or a disc inserted?")
 	case 1:
 		return cands[0], nil
 	default:
